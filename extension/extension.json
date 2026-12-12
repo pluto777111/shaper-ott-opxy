@@ -1,0 +1,8 @@
+{
+  "id": "shaper_ott",
+  "name": "Shaper and Track OTT",
+  "description": "Switchable stereo transient shaping and three-band compression on instrument tracks.",
+  "claims": [],
+  "actions": [],
+  "capabilities": ["ott_insert"]
+}
