@@ -34,8 +34,14 @@ This experimental build is for the exact stock OP–XY OS **1.2.1**. Back up you
 
 ## Status
 
-This is an experimental prerelease. The combined build passes host tests and native firmware rebuild verification. This exact package has yet to be run on an OP–XY, and on-device CPU cost is unmeasured. Earlier Metric tests with two Shapers and Mix Press showed dropouts in Body and a lockup in Sustain. The current Shaper includes the silent-crossover-tail fix. Its effect on those hardware issues is unverified.
+This is an experimental prerelease. The combined build passes host tests and native firmware rebuild verification. This exact package has yet to be run on an OP–XY, and on-device CPU cost is unmeasured. Earlier development builds running two Shapers alongside Mix Press showed audio dropouts in Body mode and a lockup in Sustain mode. The current Shaper includes the silent-crossover-tail fix. Its effect on those hardware issues is unverified.
 
 ## Source and credits
 
-The build uses pinned [Open-XY](https://github.com/etcetc000/open-xy/tree/1059d7ae510f6615bb988b99433f5817a9c36d83) and [Master FX](https://github.com/pluto777111/master-fx/tree/f8c96cd23de3a78823c66396f7aaa8c083f10c66). Track OTT uses its OTT Send fixed-point port of David Braun’s `co.xfer_ott` from the Faust Libraries. Shaper is inspired by the behavior of LHI Audio’s ST4B and uses a two-sample stereo-linked detector with peak novelty, Teager–Kaiser energy and curvature. This is an unofficial community project.
+The build uses pinned [Open-XY](https://github.com/etcetc000/open-xy/tree/1059d7ae510f6615bb988b99433f5817a9c36d83) and [Master FX](https://github.com/pluto777111/master-fx/tree/f8c96cd23de3a78823c66396f7aaa8c083f10c66). Track OTT uses its OTT Send fixed-point port of David Braun’s `co.xfer_ott` from the Faust Libraries. Shaper is inspired by the behavior of LHI Audio’s ST4B and uses a two-sample stereo-linked detector with peak novelty, Teager–Kaiser energy and curvature. This is an unofficial community project, not affiliated with or endorsed by teenage engineering, LHI Audio or Xfer Records (makers of OTT).
+
+If you try it, please report what happened, good or bad, in [Issues](https://github.com/pluto777111/shaper-ott-opxy/issues): your settings, how many inserts were enabled, and any dropouts or lockups.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE). The Track OTT compressor derives from David Braun's MIT-licensed `co.xfer_ott` in the Faust Libraries. The software comes with no warranty; installing custom firmware is at your own risk.
