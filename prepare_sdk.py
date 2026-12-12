@@ -26,7 +26,7 @@ def track_insert(text):
             if (!track.shaper_active && !voices) return 0;
             track.shaper_processor.process(sum, opxy::block_frames, settings.shaper_settings,
                 nullptr, nullptr, nullptr, !voices);
-            track.shaper_active = voices != 0 || track.shaper_processor.holds_liquid();
+            track.shaper_active = voices != 0;
             if (voices) return voices;
             if (track.shaper_active) return 1;
             for (u32 word = 0; word < 2 * opxy::block_frames; ++word) {
@@ -104,8 +104,7 @@ def device_controls(text):
             auto& value = settings().shaper_settings.value[param];
             const int limit = static_cast<int>(shaper::Settings::maximum(param));
             const int step = detents < 0 ? -1 : 1;
-            // The scale list steps one key at a time so no key is skipped.
-            const bool single = fine || limit < 10 || param == shaper::Settings::LiquidScale;
+            const bool single = fine || limit < 10;
             const int requested = value + step * (single ? 1 : 3);
             const int next = requested < 0 ? 0 : requested > limit ? limit : requested;
             if (next == value) return InputResult::handled;
@@ -136,13 +135,8 @@ def device_controls(text):
         return track_ < mix_index && (shaper_standalone || settings().shaper_settings.selected);
     }
 
-    bool shaper_liquid() const {
-        return settings().shaper_settings.value[shaper::Settings::Mode] == shaper::Settings::LiquidMode;
-    }
-
-    // Liquid always listens in Full Band, so it hides band selection.
     bool shaper_multiband() const {
-        return settings().shaper_settings.value[shaper::Settings::Bands] != 0 && !shaper_liquid();
+        return settings().shaper_settings.value[shaper::Settings::Bands] != 0;
     }
 
     u32 active_tracks() const {
@@ -152,27 +146,23 @@ def device_controls(text):
         return mask;
     }
 
-    static unsigned shaper_settings_parameter(unsigned encoder, bool timing, bool liquid) {
+    static unsigned shaper_settings_parameter(unsigned encoder, bool timing) {
         using S = shaper::Settings;
-        static const unsigned rows[3][4] = {
+        static const unsigned rows[2][4] = {
             {S::Mode, S::Bands, S::Mix, S::Monitor},
             {S::AttackLength, S::BodyLength, S::Match, S::Output},
-            {S::LiquidRate, S::LiquidDepth, S::LiquidBloop, S::Output},
         };
-        return rows[timing ? (liquid ? 2 : 1) : 0][encoder];
+        return rows[timing ? 1 : 0][encoder];
     }
 
     unsigned shaper_parameter(unsigned encoder) const {
         using S = shaper::Settings;
         static const unsigned crossovers[] = {S::LowCrossover, S::MidCrossover, S::HighCrossover, S::Solo};
-        static const unsigned liquid[] = {S::LiquidTone, S::LiquidResonance, S::LiquidFeedback, S::LiquidSize};
         if (shaper_page_ == ShaperPage::bands) {
-            if (shaper_liquid()) return liquid[encoder];
             const unsigned band = shaper_multiband() ? shaper_band_[track_] : 0;
             return S::FirstBand + band * 5 + encoder;
         }
-        if (!shaper_detail_) return shaper_settings_parameter(encoder, shaper_timing_, shaper_liquid());
-        if (shaper_liquid()) return encoder == 0 ? S::LiquidScale : S::Count;
+        if (!shaper_detail_) return shaper_settings_parameter(encoder, shaper_timing_);
         if (!shaper_multiband())
             return encoder == 0 ? static_cast<unsigned>(S::FirstBand + S::Gain) : static_cast<unsigned>(S::Count);
         if (shaper_detail_ == 1) return crossovers[encoder];
@@ -195,25 +185,9 @@ def device_controls(text):
         static const char* const body_time[] = {
             "Body 2.89ms", "Body 5.8ms", "Body 11.6ms", "Body 23.2ms", "Body 46.4ms", "Body 92.9ms", "Body 185.8ms"
         };
-        static const char* const liquid_labels[] = {"Tone", "Resonance", "Feedback", "Size", "Rate", "Depth", "Bloop"};
-        static const char* const modes[] = {"Mode: Punch", "Mode: Shape", "Mode: Liquid"};
-        if (param >= S::Count) return {"", -1};
+        static const char* const modes[] = {"Mode: Punch", "Mode: Shape"};
+        if (param >= S::Reserved) return {"", -1};
         const auto value = settings().shaper_settings.value[param];
-        if (param == S::LiquidScale) {
-            static const char* const scales[] = {"Major", "Minor", "Maj Pent", "Min Pent", "Dorian", "Chromatic"};
-            static const char* const keys[] = {"C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"};
-            static char text[24];
-            if (!value) return {"Scale: Off", 0};
-            const char* key = keys[(value - 1) % 12];
-            const char* scale = scales[(value - 1) / 12];
-            unsigned at = 0;
-            const char* const parts[] = {key, " ", scale};
-            for (const char* part : parts)
-                for (const char* c = part; *c && at + 1 < sizeof text; ++c) text[at++] = *c;
-            text[at] = 0;
-            return {text, static_cast<i32>(value) * (q31::maximum / static_cast<i32>(S::maximum(param)))};
-        }
-        if (param >= S::LiquidTone) return {liquid_labels[param - S::LiquidTone], value * (q31::maximum / 126)};
         const char* label = param < S::FirstBand ? labels[param] : band_labels[(param - S::FirstBand) % 5];
         if (param == S::Mode) label = modes[value];
         if (param == S::Bands) label = value ? "Four Bands" : "Full Band";
@@ -237,7 +211,6 @@ def device_controls(text):
         using S = shaper::Settings;
         static const char* const bands[] = {"1  LOW", "2  LOW MID", "3  HIGH MID", "4  HIGH"};
         static const char* const settings_titles[] = {"SHAPER SETTINGS", "SHAPER CROSSOVERS", "SHAPER BAND GAIN", "SHAPER BAND STATE"};
-        const bool liquid = shaper_liquid();
         panel = {};
         panel.track_number = track_ + 1;
         panel.enabled = settings().enabled;
@@ -248,7 +221,7 @@ def device_controls(text):
         if (shaper_page_ == ShaperPage::bands) {
             panel.shaper_bands = shaper_multiband();
             panel.shaper_band = shaper_band_[track_];
-            panel.mode = liquid ? "LIQUID" : panel.shaper_bands ? "SHAPER BANDS" : "SHAPER FULL BAND";
+            panel.mode = panel.shaper_bands ? "SHAPER BANDS" : "SHAPER FULL BAND";
             panel.help = panel.shaper_bands ? "Click 1-4: Select band" : "White: Bypass M2: Setup";
             if (panel.shaper_bands)
                 for (u32 band = 0; band < 4; ++band) panel.secondary[band].label = bands[band];
@@ -256,15 +229,15 @@ def device_controls(text):
             const unsigned row = !shaper_multiband() && shaper_detail_ ? 2 : shaper_detail_;
             panel.shaper_settings = true;
             panel.options = row != 0;
-            panel.mode = liquid ? (row ? "LIQUID SCALE" : "LIQUID SETTINGS") : settings_titles[row];
+            panel.mode = settings_titles[row];
             panel.help = row ? "2: Settings  3: Next" : "2: Row  3: More";
         }
         for (u32 encoder = 0; encoder < 4; ++encoder) {
             const unsigned param = shaper_parameter(encoder);
             panel.encoders[encoder] = shaper_value(param);
             if (panel.shaper_settings && !panel.options) {
-                panel.primary[encoder] = shaper_value(shaper_settings_parameter(encoder, false, liquid));
-                panel.secondary[encoder] = shaper_value(shaper_settings_parameter(encoder, true, liquid));
+                panel.primary[encoder] = shaper_value(shaper_settings_parameter(encoder, false));
+                panel.secondary[encoder] = shaper_value(shaper_settings_parameter(encoder, true));
                 panel.alternate[encoder] = shaper_timing_;
             }
             panel.centred[encoder] = (param >= S::FirstBand && param < S::BandState) || param == S::Output;
@@ -296,7 +269,7 @@ static_assert(shaper_words <= parameter_count, "Shaper settings exceed the param
 
 inline bool decode_project""")
     text = replace(text, "data[0] > 11", "data[0] > 14")
-    text = replace(text, "    if (count != 1 + count_settings * (1 + 4 * slots)) return false;", """    // Version 14 added Liquid's settings. Versions 12 and 13 stored fewer Shaper words.
+    text = replace(text, "    if (count != 1 + count_settings * (1 + 4 * slots)) return false;", """    // Version 14 stores 11 Shaper words per track. Versions 12 and 13 stored 9.
     const u32 stored_words = version >= 14 ? shaper_words : shaper::Settings::legacy_words;
     const u32 extra = version >= 12 ? 4 * stored_words * TrackInserts::track_count : 0;
     if (count != 1 + count_settings * (1 + 4 * slots) + extra) return false;""")
@@ -449,7 +422,7 @@ def main():
     destination = insert / "shaper"
     destination.mkdir()
     source = Path(__file__).resolve().parent
-    for name in ("transient_detector.hpp", "liquid.hpp", "processor.hpp", "track_indicators.hpp"):
+    for name in ("transient_detector.hpp", "processor.hpp", "track_indicators.hpp"):
         copyfile(source / name, destination / name)
     (destination / "wide.hpp").write_text('''#pragma once
 #include <opxy/q31.hpp>

@@ -1,7 +1,6 @@
 #pragma once
 
 #include "transient_detector.hpp"
-#include "liquid.hpp"
 
 namespace shaper {
 
@@ -10,17 +9,14 @@ struct Settings {
         Mode, Bands, Mix, Monitor, AttackLength, BodyLength, Match, Output,
         LowCrossover, MidCrossover, HighCrossover, Solo,
         FirstBand, BandState = FirstBand + 4 * 5,
-        // Liquid mode (Mode 2). Appended so earlier projects keep their layout.
-        LiquidTone = BandState + 4, LiquidResonance, LiquidFeedback, LiquidSize,
-        LiquidRate, LiquidDepth, LiquidBloop, LiquidScale,
-        Count
+        // Eight unused words keep the version 14 project layout, so projects
+        // saved by earlier builds still load. They held the removed Liquid mode.
+        Reserved = BandState + 4,
+        Count = Reserved + 8
     };
     static constexpr unsigned Punch = 0, Attack = 1, Body = 2, Sustain = 3, Gain = 4;
-    static constexpr unsigned PunchMode = 0, ShapeMode = 1, LiquidMode = 2;
+    static constexpr unsigned PunchMode = 0, ShapeMode = 1;
     static constexpr unsigned legacy_words = 9;  // project versions 12 and 13
-    // Scale holds Off, then 6 scales x 12 keys: (value - 1) / 12 is the scale
-    // (Major, Minor, Major Pent, Minor Pent, Dorian, Chromatic), % 12 the key from C.
-    static constexpr unsigned liquid_scales = 6;
     static_assert(Count % 4 == 0 && Count / 4 <= 11, "Shaper settings must fit the 11 message slots");
 
     static constexpr unsigned words = Count / 4;
@@ -29,7 +25,7 @@ struct Settings {
         63, 63, 63, 63, 63, 63, 63, 63, 63, 63,
         63, 63, 63, 63, 63, 63, 63, 63, 63, 63,
         0, 0, 0, 0,
-        63, 90, 60, 50, 50, 80, 80, 0
+        0, 0, 0, 0, 0, 0, 0, 0
     };
     bool selected = true;
 
@@ -45,6 +41,11 @@ struct Settings {
         for (unsigned byte = 0; byte < 4; ++byte) {
             const auto item = (packed >> (byte * 7)) & 127u;
             const unsigned parameter = word * 4 + byte;
+            // Mode 2 was Liquid. A track saved in it opens in Shape.
+            if (parameter == Mode && item == 2) {
+                value[parameter] = ShapeMode;
+                continue;
+            }
             if (item > maximum(parameter)) return false;
             value[parameter] = static_cast<unsigned char>(item);
         }
@@ -53,11 +54,9 @@ struct Settings {
     }
 
     static unsigned maximum(unsigned parameter) {
-        if (parameter >= BandState && parameter < LiquidTone) return 2;
+        if (parameter >= BandState && parameter < Reserved) return 2;
         switch (parameter) {
-        case Mode: return 2;
-        case LiquidScale: return liquid_scales * 12;
-        case Bands: case Match: return 1;
+        case Mode: case Bands: case Match: return 1;
         case Monitor: return 5;
         case AttackLength: case BodyLength: return 6;
         case Solo: return 4;
@@ -68,10 +67,7 @@ struct Settings {
 
 class Processor {
 public:
-    void reset() {
-        liquid_engine().release(this);
-        *this = {};
-    }
+    void reset() { *this = {}; }
 
     // Each optional stereo stage stream is aligned with the processed output.
     // The three unity-gain stages reconstruct the input delayed by two frames.
@@ -83,15 +79,6 @@ public:
         const unsigned solo = bands == 4 ? settings.value[Settings::Solo] : 0;
         const bool explicit_stages = monitor >= 2 || attack || body || sustain;
         const bool monitor_only = monitor >= 2 && !attack && !body && !sustain;
-        const bool liquid = settings.value[Settings::Mode] == Settings::LiquidMode;
-        if (liquid != last_liquid_) {
-            reset();
-            last_liquid_ = liquid;
-        }
-        if (liquid) {
-            process_liquid(stereo, frames, settings);
-            return;
-        }
         const bool shape = settings.value[Settings::Mode] == Settings::ShapeMode;
         if (last_bands_ && bands != last_bands_) reset();
         last_bands_ = bands;
@@ -153,38 +140,7 @@ public:
                 coefficient, gains, included, complete, neutral, nullptr, nullptr, nullptr);
     }
 
-    bool holds_liquid() const { return liquid_engine().owner() == this; }
-
 private:
-    // Liquid runs on whichever Liquid track plays first and holds the shared
-    // engine until its tail ends. Any other Liquid track passes through dry.
-    void process_liquid(int32_t* stereo, unsigned frames, const Settings& settings) {
-        bool silent = true;
-        for (unsigned i = 0; i < 2 * frames; ++i) silent = silent && stereo[i] == 0;
-        if (!holds_liquid() && (silent || !liquid_engine().claim(this))) return;
-        const auto* v = settings.value;
-        const unsigned scale = v[Settings::LiquidScale];
-        const LiquidControls controls{
-            v[Settings::LiquidTone], v[Settings::LiquidResonance], v[Settings::LiquidFeedback],
-            v[Settings::LiquidSize], v[Settings::LiquidRate], v[Settings::LiquidDepth],
-            v[Settings::LiquidBloop], 63, v[Settings::Mix],
-            scale ? (scale - 1) / 12 + 1 : 0, scale ? (scale - 1) % 12 : 0, 126,
-            gain(static_cast<int>(v[Settings::Output]) - 63), v[Settings::Monitor] == 1};
-        constexpr unsigned chunk = 16;  // keeps the onset buffer small on the audio stack
-        for (unsigned start = 0; start < frames; start += chunk) {
-            const unsigned count = frames - start < chunk ? frames - start : chunk;
-            int32_t* block = stereo + 2 * start;
-            int onsets[chunk];
-            auto& detector = band_[0].detector;
-            for (unsigned f = 0; f < count; ++f)
-                onsets[f] = detector.push(block[2 * f] >> 2, block[2 * f + 1] >> 2);
-            if (!liquid_engine().process(block, count, onsets, controls)) {
-                liquid_engine().release(this);
-                detector.reset();
-            }
-        }
-    }
-
     void settle_silent_crossovers(const int32_t* stereo, unsigned frames, const int32_t (&coefficient)[3]) {
         for (unsigned index = 0; index < 2 * frames; ++index)
             if (stereo[index]) return;
@@ -340,7 +296,6 @@ private:
     int32_t crossover_[3][2] = {};
     int32_t input_delay_[2][2] = {};
     unsigned last_bands_ = 0;
-    bool last_liquid_ = false;
 };
 
 } // namespace shaper

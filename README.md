@@ -29,7 +29,6 @@ This experimental build is for the exact stock OP–XY OS **1.2.1**. Back up you
 - On an instrument track’s **Envelope** page, press **M2** to open Shaper. **M2** cycles through Bands, Settings and Envelope. In Four Bands, click encoders 1–4 on Bands to select Low, Low Mid, High Mid or High. All four controls follow that band.
 - On Shaper **Settings**, click **encoder 1** to switch to OTT. In OTT, press **M2** for Options and click **encoder 1** to return to Shaper. Click the **white encoder** on Shaper Settings or on OTT to toggle the insert. Both sets of controls are saved per track. Filled boxes at upper right show which tracks have inserts enabled.
 - **Shaper** has Punch and independent Attack, Body and Sustain shaping, Full Band and Four Bands, and Mix, Delta and isolated stage monitoring. Settings’ encoder 2 switches between the main controls and timing. Encoder 3 opens band options.
-- **Liquid** is Shaper’s optional pitched resonator and delay mode. It uses Full Band. One playing track can hold the effect and its tail at a time. Other Liquid tracks pass audio through while it is in use.
 - **Track OTT** has stereo, Mid, Side and Mono focus, Drum, Pad and Mix characters, and Level Match. Its complementary first-order crossover follows OTT Send and Master FX’s lean split. Mix and Pad use OTT Send’s eight-frame detector update for Stereo and Mono, including with Level Match active. Drum and Mid/Side retain the finer detector path. The crossover and detector update can change the sound of existing Track OTT settings.
 
 ## Status

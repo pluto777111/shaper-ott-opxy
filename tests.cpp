@@ -246,7 +246,7 @@ void persistence_and_audio() {
     older[0] = 13;
     assert(ott::decode_project(older, older_bytes, restored));
     assert(restored.track[0].shaper_settings.value[S::FirstBand + S::Attack] == 100);
-    assert(restored.track[0].shaper_settings.value[S::LiquidTone] == S{}.value[S::LiquidTone]);
+    assert(restored.track[0].shaper_settings.value[S::Reserved] == S{}.value[S::Reserved]);
     assert(!ott::decode_project(older, sizeof bytes, restored));
     bytes[0] = legacy;
     assert(!ott::decode_project(bytes, sizeof bytes - 1, restored));
@@ -311,20 +311,14 @@ void stage_reconstruction() {
     for (const auto value : silence) assert(value == 0);
 }
 
-// ---- Liquid mode ----
-S liquid_settings() {
-    S settings{};
-    settings.value[S::Mode] = S::LiquidMode;
-    settings.value[S::Mix] = 126;
-    return settings;
-}
-
 struct Noise {
     unsigned state = 12345;
     opxy::i32 next() { state = state * 1664525u + 1013904223u; return static_cast<opxy::i32>(state); }
 };
 
-void liquid_controls() {
+// Liquid was removed. Shape is the last mode, and a project saved with a
+// track in Liquid (Mode 2) still loads, opening that track in Shape.
+void liquid_removed() {
     ott::DeviceControls controller;
     assert(controller.load({}));
     controller.select(0, ott::Page::envelope);
@@ -332,163 +326,30 @@ void liquid_controls() {
     assert(controller.module(2, false) == InputResult::page_changed);  // Settings
     ott::Panel panel{};
     assert(controller.turn(0, false, 1, 0) == InputResult::settings_changed);
-    assert(controller.turn(0, false, 1, 0) == InputResult::settings_changed);
-    assert(controller.turn(0, false, 1, 0) == InputResult::handled);  // Liquid is the last mode
-    assert(controller.project().track[0].shaper_settings.value[S::Mode] == S::LiquidMode);
-    assert(controller.panel(panel) && !std::strcmp(panel.mode, "LIQUID SETTINGS"));
-    assert(!std::strcmp(panel.encoders[0].label, "Mode: Liquid"));
-    assert(!std::strcmp(panel.secondary[0].label, "Rate") && !std::strcmp(panel.secondary[2].label, "Bloop"));
-    assert(controller.click(1, false) == InputResult::page_changed);  // timing row
-    assert(controller.panel(panel) && !std::strcmp(panel.encoders[1].label, "Depth"));
-    assert(controller.turn(2, false, 1, 0) == InputResult::settings_changed);
-    assert(controller.project().track[0].shaper_settings.value[S::LiquidBloop] == 83);
-    assert(controller.click(2, false) == InputResult::page_changed);  // scale row
-    assert(controller.panel(panel) && !std::strcmp(panel.mode, "LIQUID SCALE"));
-    assert(!std::strcmp(panel.encoders[0].label, "Scale: Off") && !std::strcmp(panel.encoders[1].label, ""));
-    assert(controller.turn(0, false, 1, 0) == InputResult::settings_changed);
-    assert(controller.panel(panel) && !std::strcmp(panel.encoders[0].label, "C Major"));
-    // Close and reopen: the first page holds Liquid's four main controls.
-    while (controller.panel(panel)) controller.module(2, false);
-    assert(controller.module(2, false) == InputResult::page_changed);
-    assert(controller.panel(panel) && !std::strcmp(panel.mode, "LIQUID") && !panel.shaper_bands);
-    const char* const labels[] = {"Tone", "Resonance", "Feedback", "Size"};
-    for (unsigned encoder = 0; encoder < 4; ++encoder) {
-        assert(!std::strcmp(panel.encoders[encoder].label, labels[encoder]));
-        const auto before = controller.project().track[0].shaper_settings.value[S::LiquidTone + encoder];
-        assert(controller.turn(encoder, false, 1, 0) == InputResult::settings_changed);
-        assert(controller.project().track[0].shaper_settings.value[S::LiquidTone + encoder] == before + 3);
-    }
-    // Clicking an encoder on this page does not select a band in Liquid.
-    controller.click(2, false);
-    assert(controller.panel(panel) && !panel.shaper_bands);
-}
+    assert(controller.turn(0, false, 1, 0) == InputResult::handled);
+    assert(controller.project().track[0].shaper_settings.value[S::Mode] == S::ShapeMode);
+    assert(controller.panel(panel) && !std::strcmp(panel.mode, "SHAPER SETTINGS"));
+    assert(!std::strcmp(panel.encoders[0].label, "Mode: Shape"));
 
-void liquid_scale_labels() {
-    ott::DeviceControls controller;
     ott::ProjectSettings project{};
-    project.track[0].shaper_settings.value[S::Mode] = S::LiquidMode;
-    project.track[0].shaper_settings.value[S::LiquidScale] = 1 + 3 * 12 + 9;
-    assert(controller.load(project));
-    controller.select(0, ott::Page::envelope);
-    controller.module(2, false);
-    controller.module(2, false);
-    controller.click(2, false);
-    ott::Panel panel{};
-    assert(controller.panel(panel) && !std::strcmp(panel.encoders[0].label, "A Min Pent"));
-}
-
-void liquid_saves_and_travels() {
-    ott::ProjectSettings project{};
-    auto& liquid = project.track[2].shaper_settings;
-    liquid.value[S::Mode] = S::LiquidMode;
-    liquid.value[S::LiquidTone] = 17;
-    liquid.value[S::LiquidScale] = 72;
+    auto& saved = project.track[2].shaper_settings;
+    saved.value[S::FirstBand + S::Attack] = 100;
+    saved.value[S::Reserved] = 126;      // an old Liquid control at its maximum
+    saved.value[S::Reserved + 7] = 72;   // the old Liquid scale
     project.track[2].enabled = true;
     ott::Byte bytes[ott::project_bytes] = {};
     assert(ott::encode_project(project, bytes) == sizeof bytes && bytes[0] == 14);
+    const unsigned mode_byte = ott::legacy_project_bytes + 4 * ott::shaper_words * 2;
+    assert((bytes[mode_byte] & 127) == S::PunchMode);
+    bytes[mode_byte] = static_cast<ott::Byte>((bytes[mode_byte] & ~127) | 2);
     ott::ProjectSettings restored{};
     assert(ott::decode_project(bytes, sizeof bytes, restored));
-    for (unsigned i = 0; i < S::Count; ++i) assert(restored.track[2].shaper_settings.value[i] == liquid.value[i]);
-
-    // The settings reach the audio role, which then runs Liquid on that track.
-    ott::AudioInsert audio;
-    ott::publish(project, 0, true, 1, [&](unsigned id, opxy::i32 value) { assert(audio.receive(id, value)); });
-    audio.start_track(2);
-    Noise noise;
-    bool changed = false;
-    for (unsigned n = 0; n < 50; ++n) {
-        opxy::i32 a[words], b[words];
-        for (unsigned i = 0; i < words; ++i) a[i] = b[i] = noise.next() >> 3;
-        audio.start_track(2);
-        audio.process(2, a, 1);
-        for (unsigned i = 0; i < words; ++i) changed = changed || a[i] != b[i];
-    }
-    assert(changed);
-    shaper::liquid_engine().release(shaper::liquid_engine().owner());
-}
-
-void liquid_audio() {
-    // Worst case: loud white noise with every control at maximum, for 20 seconds.
-    for (unsigned variant = 0; variant < 3; ++variant) {
-        shaper::Processor processor;
-        S settings = liquid_settings();
-        for (unsigned p = S::LiquidTone; p < S::Count; ++p) settings.value[p] = static_cast<unsigned char>(S::maximum(p));
-        if (variant == 1) settings.value[S::LiquidSize] = settings.value[S::LiquidTone] = 0;
-        if (variant == 2) settings.value[S::LiquidRate] = 0;
-        Noise noise;
-        unsigned long pinned = 0, total = 0;
-        opxy::i32 block[words];
-        for (unsigned n = 0; n < 20 * 44100 / opxy::block_frames; ++n) {
-            for (auto& sample : block) sample = noise.next() >> 1;  // -6 dBFS peaks, -11 dBFS RMS
-            processor.process(block, opxy::block_frames, settings);
-            for (const auto sample : block) {
-                pinned += sample == 2147483647 || sample == -2147483647 - 1;
-                ++total;
-            }
-        }
-        assert(pinned < total / 100);
-        assert(processor.holds_liquid());
-        // After the input stops, the tail decays to exact zero and frees the engine.
-        bool settled = false;
-        for (unsigned n = 0; n < 30 * 44100 / opxy::block_frames && !settled; ++n) {
-            for (auto& sample : block) sample = 0;
-            processor.process(block, opxy::block_frames, settings, nullptr, nullptr, nullptr, true);
-            bool zero = true;
-            for (const auto sample : block) zero = zero && sample == 0;
-            settled = zero && !processor.holds_liquid();
-        }
-        assert(settled);
-    }
-
-    // Mix at zero is the exact dry signal below the output knee.
-    {
-        shaper::Processor processor;
-        S settings = liquid_settings();
-        settings.value[S::Mix] = 0;
-        Noise noise;
-        for (unsigned n = 0; n < 100; ++n) {
-            opxy::i32 block[words], dry[words];
-            for (unsigned i = 0; i < words; ++i) block[i] = dry[i] = noise.next() >> 2;
-            processor.process(block, opxy::block_frames, settings);
-            for (unsigned i = 0; i < words; ++i) assert(block[i] == dry[i]);
-        }
-        processor.reset();
-    }
-
-    // One track at a time: a second Liquid track passes through dry until the
-    // first one's tail ends, then takes over.
-    {
-        shaper::Processor first, second;
-        const S settings = liquid_settings();
-        Noise noise;
-        opxy::i32 block[words], dry[words];
-        for (auto& sample : block) sample = noise.next() >> 3;
-        first.process(block, opxy::block_frames, settings);
-        assert(first.holds_liquid());
-        for (unsigned i = 0; i < words; ++i) block[i] = dry[i] = noise.next() >> 3;
-        second.process(block, opxy::block_frames, settings);
-        for (unsigned i = 0; i < words; ++i) assert(block[i] == dry[i]);
-        assert(!second.holds_liquid());
-        first.reset();  // e.g. the track is bypassed or switched back to Shape
-        for (auto& sample : block) sample = noise.next() >> 3;
-        second.process(block, opxy::block_frames, settings);
-        assert(second.holds_liquid());
-        second.reset();
-    }
-
-    // Switching a track from Liquid back to Shape frees the engine and runs Shaper.
-    {
-        shaper::Processor processor;
-        S settings = liquid_settings();
-        Noise noise;
-        opxy::i32 block[words];
-        for (auto& sample : block) sample = noise.next() >> 3;
-        processor.process(block, opxy::block_frames, settings);
-        assert(processor.holds_liquid());
-        settings.value[S::Mode] = S::ShapeMode;
-        processor.process(block, opxy::block_frames, settings);
-        assert(!processor.holds_liquid() && !shaper::liquid_engine().owner());
-    }
+    const auto& loaded = restored.track[2].shaper_settings;
+    assert(loaded.value[S::Mode] == S::ShapeMode);
+    for (unsigned i = 1; i < S::Count; ++i) assert(loaded.value[i] == saved.value[i]);
+    // Values above any mode are still rejected.
+    bytes[mode_byte] = static_cast<ott::Byte>((bytes[mode_byte] & ~127) | 3);
+    assert(!ott::decode_project(bytes, sizeof bytes, restored));
 }
 
 void track_ott_audio() {
@@ -542,10 +403,7 @@ int main() {
     indicator_geometry();
     persistence_and_audio();
     stage_reconstruction();
-    liquid_controls();
-    liquid_scale_labels();
-    liquid_saves_and_travels();
-    liquid_audio();
+    liquid_removed();
     track_ott_audio();
-    std::cout << "Passed Shaper, Track OTT, controls, bypass, settings migration, stage reconstruction and Liquid.\n";
+    std::cout << "Passed Shaper, Track OTT, controls, bypass, settings migration, stage reconstruction and Liquid removal.\n";
 }
