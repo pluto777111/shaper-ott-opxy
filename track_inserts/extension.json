@@ -1,0 +1,10 @@
+{
+  "id": "track_inserts",
+  "name": "Track Inserts",
+  "description": "Track Inserts from the December 15 integrated build.",
+  "claims": [],
+  "actions": [],
+  "capabilities": [
+    "ott_track"
+  ]
+}
