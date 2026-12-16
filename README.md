@@ -2,6 +2,12 @@
 
 A standalone instrument-track insert for OP–XY OS 1.2.1. Choose **Shaper**, **Track OTT**, or **bypass** on each track. Up to four tracks can have an insert enabled. The insert sits after the instrument filter, before the fader and sends. The Mix page and send effects use stock processing.
 
+## Integrated build update · December 15, 2026
+
+The current integrated source has three selectable instrument-track inserts: **Shaper**, **Track OTT**, and **Gate**, along with per-track bypass and saved settings. **Shift + click encoder 3** cycles Shaper → OTT → Gate. Gate has two pages. The first covers the pattern, step count and step edit, rate, length, swing, envelope and depth. The second covers filter, phaser, pan and output.
+
+The installation and controls below describe the existing public Shaper + Track OTT prerelease. Gate is confirmed in the integrated source. A standalone update with Gate and its independent build verification are pending.
+
 ## Install
 
 This experimental build is for the exact stock OP–XY OS **1.2.1**. Back up your OP–XY and keep the stock firmware for recovery. The build uses your own stock image and produces a replacement firmware package on your computer. Installing it over another custom firmware replaces that firmware, including its custom machines.
